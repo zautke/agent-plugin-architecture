@@ -69,6 +69,20 @@ await root.fiber.dispose()                              // cascades teardown
 Declaration merging (`declare module '@deepseek-ai/cordis' { interface Context { … } }`)
 gives compile-time typing for `ctx.*`; the runtime works without it.
 
+## Python transliteration
+
+A dependency-free Python mirror now lives in `python/`. It preserves the
+Cordis-style semantics used by the TypeScript example: provider services,
+`inject`-gated pending consumers, event observers, fiber teardown/requeue, and
+a model-facing greet tool.
+
+```bash
+PYTHONPATH=python python3 -m unittest discover -s python/tests -p 'test_*.py' -v
+```
+
+See [`python/README.md`](python/README.md) for the layout and runtime entry
+point.
+
 ## Harness tool plugin (the real shape)
 
 ```ts
