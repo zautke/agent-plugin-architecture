@@ -1,0 +1,7 @@
+{
+  "$comment": "Declarative composition layer. Later layers override or disable earlier entries by id. Not yet wired into main.ts — see README 'Design rules'.",
+  "plugins": [
+    { "id": "storage-memory", "enabled": true, "module": "./src/plugins/storage-local" },
+    { "id": "worker-loop", "enabled": true, "module": "./src/plugins/worker-loop", "after": ["storage-memory"] }
+  ]
+}
