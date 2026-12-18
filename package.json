@@ -1,0 +1,23 @@
+{
+  "name": "agent-plugin-architecture",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent plugin architecture playground: Cordis/DeepSeek Harness plugin patterns, tested",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "^4.2.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

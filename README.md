@@ -1,95 +1,117 @@
 # agent-plugin-architecture
 
-Notes and a TypeScript boilerplate for building an **"Everything is a Plugin"** agent-harness architecture, distilled from a Google AI Mode research session (2026-10-26) on DeepSeek Harness (dsh) and its Cordis plugin system.
+A working, tested starting point for building **"Everything is a Plugin"** agents on
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh) and its
+[Cordis](https://github.com/cordiverse/cordis) plugin system. Grounded in the
+official repo, docs, and npm registry (checked 2026-12; dsh is **developer
+preview — expect compatibility-breaking changes**).
 
-> "Everything is a Plugin" is the tagline and core design philosophy of **DeepSeek Harness (dsh)**, an open-source AI agent framework developed by DeepSeek AI.
+## Status
+
+`npm install && npm run build && npm test` → 3/3 tests green (Node ≥ 22).
+
+```
+src/plugins/greeter.ts     # Provider: Service subclass + `declare module` typing
+src/plugins/consumer.ts    # Consumer: `inject: ['greeter']`, holds pending until provider mounts
+src/plugins/logger.ts      # Observer: `ctx.on('app/greeted')`, no knowledge of emitters
+src/plugins/greet-tool.ts  # Model-facing dsh tool (`defineTool`); see docs/harness-testing.md
+test/cordis.test.ts        # Pending-injection, event flow, effect teardown on unload
+examples/cordis.yml        # Loader-style composition (order-independent)
+docs/harness-testing.md    # How to run the tool plugin against a real dsh app
+```
 
 ## What dsh is
 
-DeepSeek Harness (`dsh`) is an open-source, agentic, plugin-based software-development harness built on the **Cordis** plugin system. The architecture treats *every core component* — the agent loop, LLM providers, tools, context compaction, and the UI — as modular, swappable plugins written in TypeScript/JavaScript that export an `apply(ctx)` function to register services and declare dependencies.
+dsh treats **every core component** — agent loop, LLM providers, tools, context
+compaction, UI — as swappable Cordis plugins written in TS/JS exporting `apply(ctx)`.
+Ordering comes from `inject` dependencies, not file position; unloading a provider
+cascades (dependents unload and re-queue); disposal of a plugin fiber unwinds its
+services, events, and registrations.
 
-### Key architecture & features (from the source page)
+Key facts (verified 2026-12):
 
-- **Cordis Plugin System.** Plugins are TS/JS modules exporting `apply(ctx)`; they register services and declare dependencies (`inject`).
-- **Swappable Core Components.** Default behaviors (e.g. standard LLM summarization) can be replaced — deterministic context compaction, persistent cross-session memory — without forking.
-- **Multiple Interfaces & SDKs.** Browser Web UI, Electron desktop app, terminal UI (`dsh-TUI`), plus TypeScript and Python SDKs.
-- **Agent Modes.** Standard coding mode, PTC mode (parallelized/scripted tool calls), minimal mode (reduced context), creator mode (self-updating capabilities).
+- Official repo: https://github.com/deepseek-ai/deepseek-harness — 297k★, MIT,
+  `master` branch, `@deepseek-ai/dsh@0.3.0-rc.4` on npm, `@deepseek-ai/cordis@4.2.1`.
+- Run it: `npx @deepseek-ai/dsh web` → http://127.0.0.1:3080
+- Docs: https://deepseek-harness.github.io/deepseek-harness/
+  (`docs/cordis-tutorial/01..07` walks from first plugin to a harness tool)
+- Packages are scoped `@deepseek-ai/dsh-*`, grouped by capability family
+  (`core/`, `llm/`, `fs/`, `shell/`, `session/`, `boot/`, `bundle/` (dsh
+  `--profile` patch layers), `sdk/`, …). See `packages/README.md` upstream.
+- Installed/public ecosystem: ~11k plugins claimed by marketplaces (e.g.
+  deepseek1024.com); awesome lists: `awesome-dsh-plugin/awesome-dsh-plugin`,
+  `0xsline/awesome-deepseek-harness`.
+- Agent modes: coding, PTC (parallel/scripted tool calls), minimal, creator.
+  Interfaces: Web UI, desktop, `dsh-TUI`, TS/Python SDKs.
 
-### Quick start (dsh itself)
+### Cordis in one screen
 
-```bash
-npx @deepseek-ai/dsh web        # serves the Web UI at http://127.0.0.1:3080
+```ts
+import { Service, type Context } from '@deepseek-ai/cordis'
+
+class Counter extends Service {
+  constructor(ctx: Context) { super(ctx, 'counter') }   // registers ctx.counter
+  value = 0
+  next() { return ++this.value }
+}
+
+const greeter = Object.assign(
+  (ctx: Context) => { /* ctx.counter ready here */ },
+  { inject: ['counter'] },                              // held PENDING until provider mounts
+)
+
+const root = new Context()
+await root.plugin(Counter)
+await root.plugin(greeter)
+await root.fiber.dispose()                              // cascades teardown
 ```
 
-From source:
+Declaration merging (`declare module '@deepseek-ai/cordis' { interface Context { … } }`)
+gives compile-time typing for `ctx.*`; the runtime works without it.
 
-```bash
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
-pnpm install && pnpm run build
-pnpm dsh web
+## Harness tool plugin (the real shape)
+
+```ts
+export const name = 'greet-tool'
+export const inject = ['tools']
+
+export function apply(ctx: Context) {
+  ctx.tools.register(defineTool({
+    name: 'greet',
+    description: 'Greet the named person.',
+    parameters: { name: { type: 'string', required: true, description: 'Who to greet' } },
+    output: { schema: { type: 'string' },
+              render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    async execute(args) { return `Hello, ${args.name}!` },
+  }))
+}
 ```
 
-### Ecosystem & resources
+`dsh-tools` peers (`dsh-llm`, `dsh-agent`, `dsh-session`, …, all `0.3.0-rc.4`)
+are installed as devDependencies here; the default test suite avoids them because
+they expect a full harness composition — see `docs/harness-testing.md`.
 
-- Official repo: https://github.com/deepseek-ai/deepseek-harness
-- Docs: https://deepseek-harness.github.io/deepseek-harness/ (incl. `docs/cordis-tutorial/01-first-plugin.md`, `docs/architecture.md`, `docs/user/develop/basic/index.md`)
-- Community plugins: https://github.com/topics/dsh-plugin
-- Course repos: [ChrisVip001/learn-deepseek-harness](https://github.com/ChrisVip001/learn-deepseek-harness) (TypeScript, 10 chapters), [hardness1020/learn-deepseek-harness](https://github.com/hardness1020/learn-deepseek-harness) (Python, 14 sections / "Mini-dsh"), [flaqai/deepeseek-harness-guide](https://github.com/flaqai/deepeseek-harness-guide)
-- Notable discussions: "Everything is a plugin" — the user-side cost (#326, config complexity for end users); Three plugins that turn dsh into a companion (#866)
+## Design rules carried over from the research
 
-## Source map (official repo, per the tab)
-
-| Concern | Path |
-| --- | --- |
-| Cordis runtime | `vendor/` (`@deepseek-ai/cordis`) + `docs/cordis-tutorial/` |
-| Plugin-as-loop | `packages/core/agent-loop/` (`ReactLoopAgent` registering on `ctx.agents`) |
-| Tool runtime & pipeline | `packages/core/tools/` |
-| Session events & JSONL persistence | `packages/core/session/`, `packages/session/session-persistence-jsonl/` |
-| Capability seams & sandboxing | `packages/fs/`, `packages/shell/`, `packages/sandbox/` |
-| Plugin skeleton | `docs/user/develop/basic/index.md` (`export function apply(ctx: Context)`, `cordis.yml`) |
-
-## This repo: a minimal "my-plugin-runtime" scaffold
-
-The tab concluded with a minimal, zero-dependency TypeScript scaffold recreating the dsh/Cordis pattern — an IoC kernel with spatial composability (dependency injection) and temporal composability (automatic cleanup on unload). Files (recreated verbatim from the page, with `plugins.config.json` filled in as a stub):
-
-```
-my-plugin-runtime/
-├── src/
-│   ├── kernel/
-│   │   ├── context.ts          # IoC Context: service registry, lifecycle disposers, events
-│   │   └── loader.ts           # Topological/dependency-aware loader (inject -> pending queue)
-│   ├── contracts/
-│   │   └── services.ts         # Pure TS interfaces + module augmentation for ctx.* typing
-│   ├── plugins/
-│   │   ├── storage-local.ts    # Service Provider plugin (storage-memory)
-│   │   └── worker-loop.ts      # Service Consumer plugin (inject = ['storage'])
-│   └── main.ts                 # Boot entrypoint
-└── plugins.config.json         # Declarative composition layer (stub)
-```
-
-### Design rules (from the page)
-
-1. **No privileged core.** Keep `kernel/` under ~150 lines. Everything else — logging, config loading, execution loops, HTTP/CLI interfaces — should be plugins.
-2. **Cascade disposal.** Track which plugins depend on a given service so that `ctx.unload('storage-memory')` automatically unloads `worker-loop` and re-queues it as pending until a replacement storage plugin mounts.
-3. **Layered config overlays.** Instead of hardcoding `loader.mount(...)` in `main.ts`, load an array of plugin entries from JSON/YAML where later layers can override or disable earlier entries by id.
-
-### Open extensions mentioned on the page
-
-- Cascade disposal (auto pause/re-queue of dependents on provider swap)
-- YAML/JSON layered config loader (dsh's "bundle + patch" override system)
-- Typed tool/command registry plugin (callable actions registered on `ctx`)
+1. **No privileged core.** The kernel is Cordis itself; everything else is a plugin.
+2. **Cascade disposal.** Dependents of an unloaded service unload and re-queue —
+   covered by `test/cordis.test.ts`.
+3. **Layered config.** dsh composes profiles as patch layers
+   (`packages/bundle/*/cordis.patch.yml`); do the same rather than hardcoding mounts.
 
 ## Status / caveats
 
-- Files under `src/` are transcribed from the AI Mode page as-is; they have not been compiled or run here (no `package.json`/`tsconfig.json` yet). `main.ts` mounts `WorkerLoop` before `StorageMemory` to demonstrate order-independent injection.
-- `plugins.config.json` is a stub — the layered config loader it implies is not implemented.
-- Notes tracked in kb at `projects/agent-plugin-architecture/index` (master-kb; dedicated kb project creation is currently unavailable — MCP constrained to master-kb, local CLI blocked by config permissions, remote CLI broken).
+- dsh is a developer preview; APIs and package names break between RCs. Pin the rc.
+- The AI Mode page that seeded this repo described a hand-written kernel; the repo
+  now uses the real `@deepseek-ai/cordis` instead. The invented scaffold was removed.
+- kb notes tracked at `projects/agent-plugin-architecture/index` (master-kb; a
+  dedicated kb project is still blocked by MCP/CLI constraints).
 
 ## Sources
 
-- Google AI Mode page "github deepseek everythings a plugin" (2026-10-26) — this repo's content source
-- https://github.com/deepseek-ai/deepseek-harness
+- https://github.com/deepseek-ai/deepseek-harness (repo, packages/, docs/cordis-tutorial/)
 - https://deepseek-harness.github.io/deepseek-harness/
+- https://github.com/cordiverse/cordis
 - https://github.com/topics/dsh-plugin
-- https://github.com/ChrisVip001/learn-deepseek-harness
+- Google AI Mode snapshot "github deepseek everythings a plugin" (2026-10-26)
+- Context7: /websites/deepseek-harness_github_io_deepseek-harness

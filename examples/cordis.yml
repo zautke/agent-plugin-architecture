@@ -1,0 +1,5 @@
+# Composition sketch for the dsh loader style.
+# Mount order does not imply start order; `inject` does.
+- name: './src/plugins/greeter.ts'
+- name: './src/plugins/logger.ts'
+- name: './src/plugins/consumer.ts'
